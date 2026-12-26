@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarCheck2, Link2, Store } from 'lucide-react';
+import { CalendarCheck2, Link2, RefreshCw, Store } from 'lucide-react';
 import { createInitialMeta, createSeedState } from './data/seedState';
 import { BridgeTab } from './components/BridgeTab';
 import {
@@ -66,8 +66,16 @@ export function App() {
   const [resetOpen, setResetOpen] = useState(false);
   const [gapDates, setGapDates] = useState<string[]>([]);
   const [todayEff, setTodayEff] = useState<string>(() => getEffectiveDate());
+  const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const didCheckTransitionRef = useRef(false);
+  const stateRef = useRef<HabitState>(state);
+  const metaRef = useRef<RuntimeMeta>(meta);
+
+  useEffect(() => {
+    stateRef.current = state;
+    metaRef.current = meta;
+  }, [state, meta]);
 
   const notify = useCallback(
     (input: string | string[], tone: ToastMessage['tone'] = 'info') => {
@@ -84,6 +92,63 @@ export function App() {
   useEffect(() => {
     savePersistedApp(state, meta);
   }, [state, meta]);
+
+  // Register Service Worker in production with safe manual update handshake
+  useEffect(() => {
+    if (!import.meta.env.PROD || !('serviceWorker' in navigator)) return;
+
+    let refreshing = false;
+    let registration: ServiceWorkerRegistration | null = null;
+
+    const handleControllerChange = () => {
+      if (refreshing) return;
+      refreshing = true;
+      window.location.reload();
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && registration) {
+        registration.update().catch(() => {});
+      }
+    };
+
+    navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    navigator.serviceWorker
+      .register('./sw.js', { updateViaCache: 'none' })
+      .then((reg) => {
+        registration = reg;
+        if (reg.waiting && navigator.serviceWorker.controller) {
+          setWaitingWorker(reg.waiting);
+        }
+        reg.addEventListener('updatefound', () => {
+          const installing = reg.installing;
+          if (!installing) return;
+          installing.addEventListener('statechange', () => {
+            if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+              setWaitingWorker(installing);
+            }
+          });
+        });
+      })
+      .catch(() => {
+        // Offline or registration blocked — keep app usable
+      });
+
+    return () => {
+      navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, []);
+
+  const handleApplySwUpdate = () => {
+    if (!waitingWorker) return;
+    // Flush latest state/meta before handing control to the new SW
+    savePersistedApp(stateRef.current, metaRef.current);
+    waitingWorker.postMessage({ type: 'SKIP_WAITING' });
+    setWaitingWorker(null);
+  };
 
   // Day rollover & Catch-up Gap Detection on initial load
   useEffect(() => {
@@ -327,6 +392,23 @@ export function App() {
           })}
         </div>
       </nav>
+
+      {waitingWorker && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-x-0 bottom-[70px] z-30 flex justify-center px-3"
+        >
+          <button
+            type="button"
+            onClick={handleApplySwUpdate}
+            className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-amber-400/50 bg-amber-950/95 px-4 py-2 text-xs font-bold text-amber-100 shadow-xl backdrop-blur-md transition hover:bg-amber-900/95 active:scale-[0.98]"
+          >
+            <RefreshCw className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+            Có bản mới — Cập nhật
+          </button>
+        </div>
+      )}
 
       <Toast toast={toast} onDismiss={() => setToast(null)} />
 

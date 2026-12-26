@@ -17,5 +17,5 @@
 
 ## Quy tắc bất biến
 - Không sửa công thức/chỉ số ngoài spec v3.2 (`Habit_Os_V3_2_Spec-gnp8ht.docx`).
-- Đợt 1 không tạo `sw.js` (dành cho Đợt 2 với `updateViaCache: 'none'`, không tự `skipWaiting()`).
+- `public/sw.js` dùng đường dẫn tương đối `./`, đăng ký `updateViaCache: 'none'`, không tự `skipWaiting()` — chỉ chuyển phiên khi người dùng bấm banner cập nhật (flush save trước).
 - Mọi thay đổi trong `rulesEngine.ts` / `storage.ts` phải kèm unit test xanh trước khi commit.
