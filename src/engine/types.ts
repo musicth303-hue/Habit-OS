@@ -98,6 +98,46 @@ export interface HabitState {
   achievements: string[];
 }
 
+export interface CheckinNote {
+  id: string;
+  date: string;
+  habitId: number;
+  habitName: string;
+  status: 'NHỎ' | 'MISS';
+  reason: string;
+}
+
+export interface HabitDraft {
+  name: string;
+  schedule: string;
+  diff: HabitDifficulty;
+  anchor: string;
+  mini: string;
+  env_good: string;
+  env_bad: string;
+}
+
+export interface RewardDraft {
+  name: string;
+  tier: 'Nhỏ' | 'Vừa' | 'Lớn';
+  cost: number;
+}
+
+export interface WeeklySummary {
+  totalOk: number;
+  totalNho: number;
+  totalMiss: number;
+  totalCheckins: number;
+  okPct: number;
+  nhoPct: number;
+  missPct: number;
+  perfectDays: number;
+  loggedDays: number;
+  topIssueHabit: { id: number; name: string; nho: number; miss: number; total: number } | null;
+  topReason: { reason: string; count: number } | null;
+  recentNotes: CheckinNote[];
+}
+
 export interface UndoSnapshot {
   state: HabitState;
   meta: Omit<RuntimeMeta, 'undoSnapshot'>;
@@ -117,6 +157,8 @@ export interface RuntimeMeta {
   activeWildcard: WildcardEventId | null;
   activeWildcardDate: string | null;
   pendingChestCount: number;
+  notes: CheckinNote[];
+  hiddenHabitIds: number[];
   undoSnapshot: UndoSnapshot | null;
 }
 

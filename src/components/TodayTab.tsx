@@ -6,9 +6,12 @@ import {
   HelpCircle,
   PauseCircle,
   PlayCircle,
+  Plus,
   RotateCcw,
+  Settings2,
   Sprout,
   Swords,
+  Trash2,
   X,
   Zap,
 } from 'lucide-react';
@@ -27,6 +30,9 @@ interface TodayTabProps {
   onCheckin: (habitId: number, status: CheckinStatus) => void;
   onOpenSos: (habit: Habit) => void;
   onResolveQuest: (questId: string, outcome: QuestOutcome) => void;
+  onRemoveQuest: (questId: string) => void;
+  onOpenQuestModal: () => void;
+  onOpenHabitManager: () => void;
   onUndo: () => void;
   onOpenChest: () => void;
   onOpenPause: () => void;
@@ -46,12 +52,16 @@ export function TodayTab({
   onCheckin,
   onOpenSos,
   onResolveQuest,
+  onRemoveQuest,
+  onOpenQuestModal,
+  onOpenHabitManager,
   onUndo,
   onOpenChest,
   onOpenPause,
   onResumePause,
 }: TodayTabProps) {
-  const scheduled = getScheduledHabitsForDate(state, state.today);
+  const scheduled = getScheduledHabitsForDate(state, state.today, meta.hiddenHabitIds ?? []);
+  const hiddenCount = (meta.hiddenHabitIds ?? []).length;
   const budget = getDailyBudgetTable(scheduled);
   const activeWildcard =
     meta.activeWildcardDate === state.today ? getWildcardSpec(meta.activeWildcard) : null;
@@ -170,13 +180,30 @@ export function TodayTab({
 
       {/* Scheduled Habits */}
       <section aria-labelledby="habits-heading" className="space-y-2.5">
-        <div className="flex items-center justify-between">
-          <h2 id="habits-heading" className="text-xs font-bold uppercase tracking-wider text-slate-400">
-            Thói quen hôm nay ({scheduled.length})
-          </h2>
-          <span className="text-[11px] text-slate-500">
-            W_d = {scheduled.reduce((s, h) => s + h.weight, 0)}
-          </span>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <h2 id="habits-heading" className="text-xs font-bold uppercase tracking-wider text-slate-400">
+              Thói quen hôm nay ({scheduled.length})
+            </h2>
+            {hiddenCount > 0 && (
+              <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-400">
+                +{hiddenCount} ẩn
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-slate-500">
+              W_d = {scheduled.reduce((s, h) => s + h.weight, 0)}
+            </span>
+            <button
+              type="button"
+              onClick={onOpenHabitManager}
+              className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/80 px-2 text-[11px] font-semibold text-slate-200 hover:bg-slate-700"
+            >
+              <Settings2 className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />
+              Quản lý
+            </button>
+          </div>
         </div>
 
         {scheduled.length === 0 ? (
@@ -268,18 +295,25 @@ export function TodayTab({
 
       {/* Boss Quests */}
       <section aria-labelledby="quests-heading" className="space-y-2.5">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <h2 id="quests-heading" className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-purple-300/90">
             <Swords className="h-3.5 w-3.5" aria-hidden="true" />
             Boss Quests ({state.boss_quests.length})
           </h2>
-          <span className="text-[11px] text-slate-500">Trần phạt -15 HP/ngày</span>
+          <button
+            type="button"
+            onClick={onOpenQuestModal}
+            className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-purple-500/40 bg-purple-500/15 px-2 text-[11px] font-semibold text-purple-200 hover:bg-purple-500/25"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            Thêm Quest
+          </button>
         </div>
 
         {state.boss_quests.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-700/80 bg-slate-900/40 p-3.5 text-center text-xs text-slate-400">
-            Chưa có Boss Quest nào. Dùng <strong>Nhập gói AI (Patch Boss/Quest)</strong> ở tab{' '}
-            <strong>Cầu nối</strong> để nạp nhiệm vụ mới.
+            Chưa có Boss Quest nào. Bấm <strong>+ Thêm Quest</strong> để chọn từ kho mẫu / tự nhập,
+            hoặc dùng <strong>Nhập gói AI</strong> ở tab <strong>Cầu nối</strong>.
           </div>
         ) : (
           state.boss_quests.map((q) => {
@@ -297,6 +331,9 @@ export function TodayTab({
                         {q.id}
                       </span>
                       <span className="text-[11px] text-purple-300/80">{q.diff}</span>
+                      {q.due && (
+                        <span className="text-[10px] text-slate-500 tabular-nums">· {q.due}</span>
+                      )}
                     </div>
                     <h3 className="mt-1 text-sm font-medium text-slate-100">{q.title}</h3>
                     <p className="mt-0.5 text-[11px] tabular-nums text-slate-400">
@@ -304,13 +341,25 @@ export function TodayTab({
                       {spec.hpPenalty} HP
                     </p>
                   </div>
-                  <span
-                    className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-bold ${
-                      STATUS_STYLE[q.status ?? 'PENDING'] ?? STATUS_STYLE.PENDING
-                    }`}
-                  >
-                    {q.status ?? 'PENDING'}
-                  </span>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[11px] font-bold ${
+                        STATUS_STYLE[q.status ?? 'PENDING'] ?? STATUS_STYLE.PENDING
+                      }`}
+                    >
+                      {q.status ?? 'PENDING'}
+                    </span>
+                    {!done && (
+                      <button
+                        type="button"
+                        onClick={() => onRemoveQuest(q.id)}
+                        aria-label={`Xoá Quest ${q.id}`}
+                        className="rounded-lg border border-slate-700/80 bg-slate-800/70 p-1 text-slate-400 hover:text-rose-300"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">

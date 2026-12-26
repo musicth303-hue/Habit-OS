@@ -13,7 +13,7 @@
 ## Đợt 2 — Mở rộng & PWA nâng cao
 - [x] GitHub Actions deploy tự động (`./dist`) lên GitHub Pages (`.github/workflows/deploy.yml`)
 - [x] Service Worker `sw.js` chuẩn (`updateViaCache: 'none'`, không tự `skipWaiting()`, thông báo cập nhật thủ công)
-- [ ] Heatmap & biểu đồ tiến độ tuần/tháng
-- [ ] Kho mẫu Boss Quest theo chủ đề học tập & thể lực
-- [ ] Ghi chú lý do `NHỎ` / `MISS` phục vụ báo cáo `WEEKLY/EVOLVE`
-- [ ] Màn hình CRUD thêm/sửa/xoá thói quen & phần thưởng Shop đời thực
+- [x] Heatmap & biểu đồ tiến độ tuần/tháng
+- [x] Kho mẫu Boss Quest theo chủ đề học tập & thể lực
+- [x] Ghi chú lý do `NHỎ` / `MISS` phục vụ báo cáo `WEEKLY/EVOLVE`
+- [x] Màn hình CRUD thêm/sửa/xoá thói quen & phần thưởng Shop đời thực

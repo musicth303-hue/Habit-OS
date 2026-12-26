@@ -28,19 +28,26 @@ import {
   SHIELD_OVERFLOW_HP,
   WILDCARD_CHANCE,
   WILDCARD_EVENTS,
+  WEIGHT_BY_DIFF,
   getWildcardSpec,
   getXpNext,
 } from './rules';
 import type {
+  BossQuest,
+  CheckinNote,
   CheckinStatus,
   ChestRollResult,
   EngineResult,
   GapDayChoice,
   Habit,
+  HabitDraft,
   HabitState,
+  QuestDifficulty,
   QuestOutcome,
+  RewardDraft,
   RuntimeMeta,
   WeekLogEntry,
+  WeeklySummary,
   WildcardEventId,
 } from './types';
 
@@ -118,8 +125,13 @@ export function isHabitScheduledOn(habit: Habit, dateStr: string): boolean {
   return tokens.includes(dayToken);
 }
 
-export function getScheduledHabitsForDate(state: HabitState, dateStr: string): Habit[] {
-  return state.habits.filter((h) => isHabitScheduledOn(h, dateStr));
+export function getScheduledHabitsForDate(
+  state: HabitState,
+  dateStr: string,
+  hiddenHabitIds: readonly number[] = [],
+): Habit[] {
+  const hiddenSet = new Set(hiddenHabitIds);
+  return state.habits.filter((h) => !hiddenSet.has(h.id) && isHabitScheduledOn(h, dateStr));
 }
 
 export interface HabitBudgetLine {
@@ -1094,5 +1106,283 @@ export function applyCatchUp(
     meta: entered.meta,
     events: [...events, ...entered.events],
     koTriggered: entered.koTriggered,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Phase 2B Pure Helpers: CRUD, Boss Quests, Notes & Weekly Summary
+// ---------------------------------------------------------------------------
+
+export function addHabit(
+  inputState: HabitState,
+  draft: HabitDraft,
+): { ok: true; state: HabitState; habit: Habit } | { ok: false; error: string } {
+  const name = draft.name.trim();
+  const schedule = draft.schedule.trim() || '7/7';
+  if (!name) return { ok: false, error: 'Tên thói quen không được để trống.' };
+
+  const next = structuredClone(inputState);
+  const nextId = next.habits.reduce((max, h) => Math.max(max, h.id), 0) + 1;
+  const habit: Habit = {
+    id: nextId,
+    name,
+    schedule,
+    diff: draft.diff,
+    weight: WEIGHT_BY_DIFF[draft.diff],
+    anchor: draft.anchor.trim(),
+    mini: draft.mini.trim(),
+    env_good: draft.env_good.trim(),
+    env_bad: draft.env_bad.trim(),
+    stats: { ok: 0, nho: 0, miss: 0 },
+  };
+  next.habits.push(habit);
+  if (isHabitScheduledOn(habit, next.today) && !(String(habit.id) in next.today_log)) {
+    next.today_log[String(habit.id)] = 'PENDING';
+  }
+  return { ok: true, state: next, habit };
+}
+
+export function updateHabit(
+  inputState: HabitState,
+  habitId: number,
+  draft: HabitDraft,
+): { ok: true; state: HabitState; habit: Habit } | { ok: false; error: string } {
+  const name = draft.name.trim();
+  const schedule = draft.schedule.trim() || '7/7';
+  if (!name) return { ok: false, error: 'Tên thói quen không được để trống.' };
+
+  const next = structuredClone(inputState);
+  const idx = next.habits.findIndex((h) => h.id === habitId);
+  if (idx === -1) return { ok: false, error: 'Không tìm thấy thói quen cần sửa.' };
+
+  const existing = next.habits[idx];
+  const updated: Habit = {
+    ...existing,
+    name,
+    schedule,
+    diff: draft.diff,
+    weight: WEIGHT_BY_DIFF[draft.diff],
+    anchor: draft.anchor.trim(),
+    mini: draft.mini.trim(),
+    env_good: draft.env_good.trim(),
+    env_bad: draft.env_bad.trim(),
+  };
+  next.habits[idx] = updated;
+  if (isHabitScheduledOn(updated, next.today) && !(String(updated.id) in next.today_log)) {
+    next.today_log[String(updated.id)] = 'PENDING';
+  }
+  return { ok: true, state: next, habit: updated };
+}
+
+export function deleteHabit(
+  inputState: HabitState,
+  inputMeta: RuntimeMeta,
+  habitId: number,
+): { ok: true; state: HabitState; meta: RuntimeMeta } | { ok: false; error: string } {
+  const next = structuredClone(inputState);
+  const idx = next.habits.findIndex((h) => h.id === habitId);
+  if (idx === -1) return { ok: false, error: 'Không tìm thấy thói quen cần xoá.' };
+
+  next.habits.splice(idx, 1);
+  if (next.today_log[String(habitId)] === 'PENDING') {
+    delete next.today_log[String(habitId)];
+  }
+  const nextMeta = structuredClone(inputMeta);
+  nextMeta.hiddenHabitIds = (nextMeta.hiddenHabitIds ?? []).filter((id) => id !== habitId);
+  return { ok: true, state: next, meta: nextMeta };
+}
+
+export function toggleHabitHidden(inputMeta: RuntimeMeta, habitId: number): RuntimeMeta {
+  const nextMeta = structuredClone(inputMeta);
+  const current = new Set(nextMeta.hiddenHabitIds ?? []);
+  if (current.has(habitId)) {
+    current.delete(habitId);
+  } else {
+    current.add(habitId);
+  }
+  nextMeta.hiddenHabitIds = Array.from(current).sort((a, b) => a - b);
+  return nextMeta;
+}
+
+export function addReward(
+  inputState: HabitState,
+  draft: RewardDraft,
+): { ok: true; state: HabitState } | { ok: false; error: string } {
+  const name = draft.name.trim();
+  const cost = Math.round(Number(draft.cost));
+  if (!name) return { ok: false, error: 'Tên phần thưởng không được để trống.' };
+  if (!Number.isFinite(cost) || cost <= 0) {
+    return { ok: false, error: 'Giá Gold phải là số nguyên dương.' };
+  }
+
+  const next = structuredClone(inputState);
+  const nextId = next.rewards.reduce((max, r) => Math.max(max, r.id), 0) + 1;
+  next.rewards.push({ id: nextId, name, tier: draft.tier, cost });
+  return { ok: true, state: next };
+}
+
+export function updateReward(
+  inputState: HabitState,
+  rewardId: number,
+  draft: RewardDraft,
+): { ok: true; state: HabitState } | { ok: false; error: string } {
+  const name = draft.name.trim();
+  const cost = Math.round(Number(draft.cost));
+  if (!name) return { ok: false, error: 'Tên phần thưởng không được để trống.' };
+  if (!Number.isFinite(cost) || cost <= 0) {
+    return { ok: false, error: 'Giá Gold phải là số nguyên dương.' };
+  }
+
+  const next = structuredClone(inputState);
+  const idx = next.rewards.findIndex((r) => r.id === rewardId);
+  if (idx === -1) return { ok: false, error: 'Không tìm thấy phần thưởng cần sửa.' };
+  next.rewards[idx] = { id: rewardId, name, tier: draft.tier, cost };
+  return { ok: true, state: next };
+}
+
+export function deleteReward(
+  inputState: HabitState,
+  rewardId: number,
+): { ok: true; state: HabitState } | { ok: false; error: string } {
+  const next = structuredClone(inputState);
+  const idx = next.rewards.findIndex((r) => r.id === rewardId);
+  if (idx === -1) return { ok: false, error: 'Không tìm thấy phần thưởng cần xoá.' };
+  next.rewards.splice(idx, 1);
+  return { ok: true, state: next };
+}
+
+export function addBossQuest(
+  inputState: HabitState,
+  title: string,
+  diff: QuestDifficulty,
+  due?: string,
+): { ok: true; state: HabitState; quest: BossQuest } | { ok: false; error: string } {
+  const cleanTitle = title.trim();
+  if (!cleanTitle) return { ok: false, error: 'Tên Boss Quest không được để trống.' };
+
+  const next = structuredClone(inputState);
+  const existingIds = new Set(next.boss_quests.map((q) => q.id));
+  let seq = next.boss_quests.length + 1;
+  let id = `Q${seq++}`;
+  while (existingIds.has(id)) {
+    id = `Q${seq++}`;
+  }
+  const quest: BossQuest = {
+    id,
+    title: cleanTitle,
+    diff,
+    status: 'PENDING',
+    due: due?.trim() || next.today,
+  };
+  next.boss_quests.push(quest);
+  return { ok: true, state: next, quest };
+}
+
+export function removeBossQuest(inputState: HabitState, questId: string): HabitState {
+  const next = structuredClone(inputState);
+  next.boss_quests = next.boss_quests.filter((q) => q.id !== questId);
+  return next;
+}
+
+export function upsertCheckinNote(
+  inputMeta: RuntimeMeta,
+  input: Omit<CheckinNote, 'id'>,
+): RuntimeMeta {
+  const reason = input.reason.trim();
+  if (!reason) return inputMeta;
+
+  const nextMeta = structuredClone(inputMeta);
+  const notes = Array.isArray(nextMeta.notes) ? nextMeta.notes : [];
+  const existingIdx = notes.findIndex(
+    (n) => n.date === input.date && n.habitId === input.habitId,
+  );
+  const entry: CheckinNote = {
+    id: `${input.date}-${input.habitId}`,
+    date: input.date,
+    habitId: input.habitId,
+    habitName: input.habitName,
+    status: input.status,
+    reason,
+  };
+  if (existingIdx >= 0) {
+    notes[existingIdx] = entry;
+  } else {
+    notes.push(entry);
+  }
+  // Keep latest 120 notes so localStorage stays compact
+  nextMeta.notes = notes.slice(-120);
+  return nextMeta;
+}
+
+export function computeWeeklySummary(
+  state: HabitState,
+  notes: readonly CheckinNote[] = [],
+): WeeklySummary {
+  const totalOk = state.habits.reduce((s, h) => s + h.stats.ok, 0);
+  const totalNho = state.habits.reduce((s, h) => s + h.stats.nho, 0);
+  const totalMiss = state.habits.reduce((s, h) => s + h.stats.miss, 0);
+  const totalCheckins = totalOk + totalNho + totalMiss;
+
+  const okPct = totalCheckins > 0 ? Math.round((totalOk / totalCheckins) * 100) : 0;
+  const nhoPct = totalCheckins > 0 ? Math.round((totalNho / totalCheckins) * 100) : 0;
+  const missPct = totalCheckins > 0 ? Math.round((totalMiss / totalCheckins) * 100) : 0;
+
+  const logEntries = Object.values(state.week_log);
+  const loggedDays = logEntries.length;
+  const perfectDays = logEntries.filter((e) => e.perfect === true).length;
+
+  let topIssueHabit: WeeklySummary['topIssueHabit'] = null;
+  for (const h of state.habits) {
+    const issueTotal = h.stats.miss + h.stats.nho;
+    if (issueTotal === 0) continue;
+    if (
+      !topIssueHabit ||
+      h.stats.miss > topIssueHabit.miss ||
+      (h.stats.miss === topIssueHabit.miss && issueTotal > topIssueHabit.total)
+    ) {
+      topIssueHabit = {
+        id: h.id,
+        name: h.name,
+        nho: h.stats.nho,
+        miss: h.stats.miss,
+        total: issueTotal,
+      };
+    }
+  }
+
+  const reasonCounts = new Map<string, { label: string; count: number }>();
+  for (const n of notes) {
+    const key = n.reason.trim().toLowerCase();
+    if (!key) continue;
+    const prev = reasonCounts.get(key);
+    if (prev) {
+      prev.count += 1;
+    } else {
+      reasonCounts.set(key, { label: n.reason.trim(), count: 1 });
+    }
+  }
+
+  let topReason: WeeklySummary['topReason'] = null;
+  for (const entry of reasonCounts.values()) {
+    if (!topReason || entry.count > topReason.count) {
+      topReason = { reason: entry.label, count: entry.count };
+    }
+  }
+
+  const recentNotes = [...notes].reverse().slice(0, 8);
+
+  return {
+    totalOk,
+    totalNho,
+    totalMiss,
+    totalCheckins,
+    okPct,
+    nhoPct,
+    missPct,
+    perfectDays,
+    loggedDays,
+    topIssueHabit,
+    topReason,
+    recentNotes,
   };
 }

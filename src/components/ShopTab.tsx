@@ -1,4 +1,4 @@
-import { Coins, Dices, FlaskConical, Shield, ShoppingBag, Sparkles } from 'lucide-react';
+import { Coins, Dices, FlaskConical, Settings2, Shield, ShoppingBag, Sparkles } from 'lucide-react';
 import { GAME_SHOP_ITEMS } from '../engine/rules';
 import type { HabitState } from '../engine/types';
 
@@ -6,9 +6,15 @@ interface ShopTabProps {
   state: HabitState;
   onBuyGameItem: (itemId: 'potion' | 'shield' | 'chest') => void;
   onBuyRealReward: (rewardId: number) => void;
+  onOpenRewardManager: () => void;
 }
 
-export function ShopTab({ state, onBuyGameItem, onBuyRealReward }: ShopTabProps) {
+export function ShopTab({
+  state,
+  onBuyGameItem,
+  onBuyRealReward,
+  onOpenRewardManager,
+}: ShopTabProps) {
   const iconFor = (id: 'potion' | 'shield' | 'chest') => {
     if (id === 'potion') return <FlaskConical className="h-5 w-5 text-rose-300" aria-hidden="true" />;
     if (id === 'shield') return <Shield className="h-5 w-5 text-sky-300" aria-hidden="true" />;
@@ -85,13 +91,23 @@ export function ShopTab({ state, onBuyGameItem, onBuyRealReward }: ShopTabProps)
 
       {/* Real-life Rewards */}
       <section aria-labelledby="shop-real-heading" className="space-y-2.5">
-        <h2
-          id="shop-real-heading"
-          className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-400"
-        >
-          <ShoppingBag className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-          Đổi thưởng đời thực
-        </h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2
+            id="shop-real-heading"
+            className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-400"
+          >
+            <ShoppingBag className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+            Đổi thưởng đời thực
+          </h2>
+          <button
+            type="button"
+            onClick={onOpenRewardManager}
+            className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/80 px-2 text-[11px] font-semibold text-slate-200 hover:bg-slate-700"
+          >
+            <Settings2 className="h-3.5 w-3.5 text-emerald-300" aria-hidden="true" />
+            Quản lý
+          </button>
+        </div>
 
         <div className="space-y-2.5">
           {state.rewards.map((r) => {

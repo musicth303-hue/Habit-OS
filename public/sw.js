@@ -2,7 +2,7 @@
 // Relative paths only so it works cleanly under GitHub Pages subpaths (e.g. /Habit-OS/).
 // Never calls skipWaiting() automatically — waits for explicit SKIP_WAITING message from UI.
 
-const CACHE_NAME = 'habit-os-v3.2-1';
+const CACHE_NAME = 'habit-os-v3.2-2';
 const APP_SHELL = ['./', './index.html', './manifest.webmanifest', './icon.svg'];
 
 self.addEventListener('install', (event) => {

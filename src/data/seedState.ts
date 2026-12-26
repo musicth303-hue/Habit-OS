@@ -133,6 +133,8 @@ export function createInitialMeta(today = '25/12/2026'): RuntimeMeta {
     activeWildcard: null,
     activeWildcardDate: today,
     pendingChestCount: 0,
+    notes: [],
+    hiddenHabitIds: [],
     undoSnapshot: null,
   };
 }

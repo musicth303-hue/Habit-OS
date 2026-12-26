@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarCheck2, Link2, RefreshCw, Store } from 'lucide-react';
+import { BarChart3, CalendarCheck2, Link2, RefreshCw, Store } from 'lucide-react';
 import { createInitialMeta, createSeedState } from './data/seedState';
 import { BridgeTab } from './components/BridgeTab';
 import {
@@ -10,22 +10,40 @@ import {
   SosDialog,
 } from './components/Dialogs';
 import { HeaderHUD } from './components/HeaderHUD';
+import {
+  HabitManagerDialog,
+  QuestTemplateDialog,
+  QuickNoteDialog,
+  RewardManagerDialog,
+  type PendingNoteTarget,
+} from './components/Phase2Dialogs';
 import { ShopTab } from './components/ShopTab';
+import { StatsTab } from './components/StatsTab';
 import { Toast, type ToastMessage } from './components/Toast';
 import { TodayTab } from './components/TodayTab';
 import {
+  addBossQuest,
+  addHabit,
+  addReward,
   advanceToNextDay,
   applyCatchUp,
   applyPause,
   buyGameItem,
   buyRealReward,
   checkinHabit,
+  deleteHabit,
+  deleteReward,
   detectDayTransition,
   ensureTodayLog,
   getEffectiveDate,
   openPendingChest,
+  removeBossQuest,
   resolveBossQuest,
   resumePause,
+  toggleHabitHidden,
+  updateHabit,
+  updateReward,
+  upsertCheckinNote,
 } from './engine/rulesEngine';
 import {
   applyAiPatch,
@@ -41,15 +59,19 @@ import type {
   ChestRollResult,
   GapDayChoice,
   Habit,
+  HabitDraft,
   HabitState,
+  QuestDifficulty,
   QuestOutcome,
+  RewardDraft,
   RuntimeMeta,
 } from './engine/types';
 
-type TabId = 'today' | 'shop' | 'bridge';
+type TabId = 'today' | 'stats' | 'shop' | 'bridge';
 
 const TABS: readonly { id: TabId; label: string; icon: typeof CalendarCheck2 }[] = [
   { id: 'today', label: 'Hôm nay', icon: CalendarCheck2 },
+  { id: 'stats', label: 'Thống kê', icon: BarChart3 },
   { id: 'shop', label: 'Shop', icon: Store },
   { id: 'bridge', label: 'Cầu nối', icon: Link2 },
 ];
@@ -65,6 +87,10 @@ export function App() {
   const [pauseOpen, setPauseOpen] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const [gapDates, setGapDates] = useState<string[]>([]);
+  const [noteTarget, setNoteTarget] = useState<PendingNoteTarget | null>(null);
+  const [questModalOpen, setQuestModalOpen] = useState(false);
+  const [habitManagerOpen, setHabitManagerOpen] = useState(false);
+  const [rewardManagerOpen, setRewardManagerOpen] = useState(false);
   const [todayEff, setTodayEff] = useState<string>(() => getEffectiveDate());
   const [waitingWorker, setWaitingWorker] = useState<ServiceWorker | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -169,11 +195,114 @@ export function App() {
   }, [state, meta, notify]);
 
   const handleCheckin = (habitId: number, status: CheckinStatus) => {
+    const habit = state.habits.find((h) => h.id === habitId);
     const res = checkinHabit(state, meta, habitId, status);
     const nextMeta = attachUndoSnapshot(state, meta, res.meta, `Check-in #${habitId} ${status}`);
     setState(res.state);
     setMeta(nextMeta);
     notify(res.events, res.koTriggered ? 'error' : status === 'MISS' ? 'info' : 'success');
+    if (habit && (status === 'NHỎ' || status === 'MISS')) {
+      setNoteTarget({
+        habitId,
+        habitName: habit.name,
+        status,
+        date: state.today,
+      });
+    }
+  };
+
+  const handleSaveQuickNote = (target: PendingNoteTarget, reason: string) => {
+    const nextMeta = upsertCheckinNote(meta, {
+      date: target.date,
+      habitId: target.habitId,
+      habitName: target.habitName,
+      status: target.status,
+      reason,
+    });
+    setMeta(nextMeta);
+    setNoteTarget(null);
+    notify(`📝 Đã lưu ghi chú cho #${target.habitId} (${target.status}).`, 'success');
+  };
+
+  const handleAddBossQuest = (title: string, diff: QuestDifficulty) => {
+    const res = addBossQuest(state, title, diff, state.today);
+    if (!res.ok) return { ok: false, error: res.error };
+    setMeta(attachUndoSnapshot(state, meta, meta, `Thêm Quest ${res.quest.id}`));
+    setState(res.state);
+    notify(`⚔️ Đã thêm [${res.quest.id}] (${res.quest.diff}) ${res.quest.title}`, 'success');
+    return { ok: true };
+  };
+
+  const handleRemoveBossQuest = (questId: string) => {
+    const next = removeBossQuest(state, questId);
+    setMeta(attachUndoSnapshot(state, meta, meta, `Xoá Quest ${questId}`));
+    setState(next);
+    notify(`Đã xoá Boss Quest ${questId}.`, 'info');
+  };
+
+  const handleAddHabit = (draft: HabitDraft) => {
+    const res = addHabit(state, draft);
+    if (!res.ok) return { ok: false, error: res.error };
+    setMeta(attachUndoSnapshot(state, meta, meta, `Thêm thói quen #${res.habit.id}`));
+    setState(res.state);
+    notify(`✅ Đã thêm thói quen #${res.habit.id}: ${res.habit.name}`, 'success');
+    return { ok: true };
+  };
+
+  const handleUpdateHabit = (habitId: number, draft: HabitDraft) => {
+    const res = updateHabit(state, habitId, draft);
+    if (!res.ok) return { ok: false, error: res.error };
+    setMeta(attachUndoSnapshot(state, meta, meta, `Sửa thói quen #${habitId}`));
+    setState(res.state);
+    notify(`✏️ Đã cập nhật thói quen #${habitId}.`, 'success');
+    return { ok: true };
+  };
+
+  const handleDeleteHabit = (habitId: number) => {
+    const res = deleteHabit(state, meta, habitId);
+    if (!res.ok) {
+      notify(res.error, 'error');
+      return;
+    }
+    setMeta(attachUndoSnapshot(state, meta, res.meta, `Xoá thói quen #${habitId}`));
+    setState(res.state);
+    notify(`🗑️ Đã xoá thói quen #${habitId}.`, 'info');
+  };
+
+  const handleToggleHabitHidden = (habitId: number) => {
+    const nextMeta = toggleHabitHidden(meta, habitId);
+    const hidden = nextMeta.hiddenHabitIds.includes(habitId);
+    setMeta(attachUndoSnapshot(state, meta, nextMeta, `${hidden ? 'Ẩn' : 'Hiện'} #${habitId}`));
+    notify(hidden ? `👁️‍🗨️ Đã tạm ẩn thói quen #${habitId}.` : `👁️ Đã hiện lại thói quen #${habitId}.`, 'info');
+  };
+
+  const handleAddReward = (draft: RewardDraft) => {
+    const res = addReward(state, draft);
+    if (!res.ok) return { ok: false, error: res.error };
+    setMeta(attachUndoSnapshot(state, meta, meta, 'Thêm phần thưởng Shop'));
+    setState(res.state);
+    notify(`🎁 Đã thêm phần thưởng: ${draft.name.trim()}`, 'success');
+    return { ok: true };
+  };
+
+  const handleUpdateReward = (rewardId: number, draft: RewardDraft) => {
+    const res = updateReward(state, rewardId, draft);
+    if (!res.ok) return { ok: false, error: res.error };
+    setMeta(attachUndoSnapshot(state, meta, meta, 'Sửa phần thưởng Shop'));
+    setState(res.state);
+    notify('✏️ Đã cập nhật phần thưởng Shop.', 'success');
+    return { ok: true };
+  };
+
+  const handleDeleteReward = (rewardId: number) => {
+    const res = deleteReward(state, rewardId);
+    if (!res.ok) {
+      notify(res.error, 'error');
+      return;
+    }
+    setMeta(attachUndoSnapshot(state, meta, meta, 'Xoá phần thưởng Shop'));
+    setState(res.state);
+    notify('🗑️ Đã xoá phần thưởng Shop.', 'info');
   };
 
   const handleResolveQuest = (questId: string, outcome: QuestOutcome) => {
@@ -318,10 +447,28 @@ export function App() {
               onCheckin={handleCheckin}
               onOpenSos={(h) => setSosHabit(h)}
               onResolveQuest={handleResolveQuest}
+              onRemoveQuest={handleRemoveBossQuest}
+              onOpenQuestModal={() => setQuestModalOpen(true)}
+              onOpenHabitManager={() => setHabitManagerOpen(true)}
               onUndo={handleUndo}
               onOpenChest={handleOpenPendingChest}
               onOpenPause={() => setPauseOpen(true)}
               onResumePause={handleResumePause}
+            />
+          )}
+        </div>
+
+        <div
+          id="panel-stats"
+          role="tabpanel"
+          aria-labelledby="tab-stats"
+          hidden={tab !== 'stats'}
+        >
+          {tab === 'stats' && (
+            <StatsTab
+              state={state}
+              meta={meta}
+              onNotify={(msg, tone) => notify(msg, tone)}
             />
           )}
         </div>
@@ -337,6 +484,7 @@ export function App() {
               state={state}
               onBuyGameItem={handleBuyGameItem}
               onBuyRealReward={handleBuyRealReward}
+              onOpenRewardManager={() => setRewardManagerOpen(true)}
             />
           )}
         </div>
@@ -350,6 +498,7 @@ export function App() {
           {tab === 'bridge' && (
             <BridgeTab
               state={state}
+              notes={meta.notes ?? []}
               onApplyPatch={handleApplyAiPatch}
               onImportState={handleImportState}
               onOpenResetDialog={() => setResetOpen(true)}
@@ -364,7 +513,7 @@ export function App() {
         aria-label="Điều hướng chính"
         className="fixed inset-x-0 bottom-0 z-20 border-t border-slate-800/90 bg-[#090d16]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
       >
-        <div role="tablist" className="mx-auto grid max-w-lg grid-cols-3">
+        <div role="tablist" className="mx-auto grid max-w-lg grid-cols-4">
           {TABS.map((item, idx) => {
             const Icon = item.icon;
             const active = tab === item.id;
@@ -432,6 +581,35 @@ export function App() {
         gapDates={gapDates}
         todayEff={todayEff}
         onApply={handleApplyCatchUp}
+      />
+
+      <QuickNoteDialog
+        target={noteTarget}
+        onSave={handleSaveQuickNote}
+        onSkip={() => setNoteTarget(null)}
+      />
+      <QuestTemplateDialog
+        open={questModalOpen}
+        onAddQuest={handleAddBossQuest}
+        onClose={() => setQuestModalOpen(false)}
+      />
+      <HabitManagerDialog
+        open={habitManagerOpen}
+        habits={state.habits}
+        hiddenHabitIds={meta.hiddenHabitIds ?? []}
+        onAdd={handleAddHabit}
+        onUpdate={handleUpdateHabit}
+        onDelete={handleDeleteHabit}
+        onToggleHidden={handleToggleHabitHidden}
+        onClose={() => setHabitManagerOpen(false)}
+      />
+      <RewardManagerDialog
+        open={rewardManagerOpen}
+        rewards={state.rewards}
+        onAdd={handleAddReward}
+        onUpdate={handleUpdateReward}
+        onDelete={handleDeleteReward}
+        onClose={() => setRewardManagerOpen(false)}
       />
     </div>
   );

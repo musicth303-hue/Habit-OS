@@ -1,7 +1,13 @@
 import { createInitialMeta, createSeedState } from '../data/seedState';
 import { SCHEMA_VERSION } from './rules';
-import { getDayLabelVN, isHabitScheduledOn } from './rulesEngine';
-import type { BossQuest, HabitState, QuestDifficulty, RuntimeMeta } from './types';
+import { computeWeeklySummary, getDayLabelVN, isHabitScheduledOn } from './rulesEngine';
+import type {
+  BossQuest,
+  CheckinNote,
+  HabitState,
+  QuestDifficulty,
+  RuntimeMeta,
+} from './types';
 
 export const STORAGE_KEY = 'habit_os_v32_data';
 
@@ -55,9 +61,12 @@ export function loadPersistedApp(): { state: HabitState; meta: RuntimeMeta } {
       validateHabitStateObject(parsed.state).ok
     ) {
       const state = parsed.state;
+      const rawMeta: Partial<RuntimeMeta> = parsed.meta ?? {};
       const meta: RuntimeMeta = {
         ...createInitialMeta(state.today),
-        ...(parsed.meta ?? {}),
+        ...rawMeta,
+        notes: Array.isArray(rawMeta.notes) ? rawMeta.notes : [],
+        hiddenHabitIds: Array.isArray(rawMeta.hiddenHabitIds) ? rawMeta.hiddenHabitIds : [],
         schemaVersion: SCHEMA_VERSION,
       };
       return { state, meta };
@@ -323,22 +332,42 @@ export function buildGoogleTasksPrompt(state: HabitState): string {
   ].join('\n');
 }
 
-export function buildWeeklyReport(state: HabitState): string {
+export function buildWeeklyReport(
+  state: HabitState,
+  notes: readonly CheckinNote[] = [],
+): string {
   const scheduledToday = state.habits.filter((h) => isHabitScheduledOn(h, state.today)).length;
-  const totalOk = state.habits.reduce((s, h) => s + h.stats.ok, 0);
-  const totalNho = state.habits.reduce((s, h) => s + h.stats.nho, 0);
-  const totalMiss = state.habits.reduce((s, h) => s + h.stats.miss, 0);
-  const doneCount = totalOk + totalNho;
-  const nhoPct = doneCount > 0 ? Math.round((totalNho / doneCount) * 100) : 0;
+  const summary = computeWeeklySummary(state, notes);
+
+  const issueLine = summary.topIssueHabit
+    ? `- Thói quen cần chú ý nhất: #${summary.topIssueHabit.id} ${summary.topIssueHabit.name} (${summary.topIssueHabit.miss} MISS, ${summary.topIssueHabit.nho} NHỎ)`
+    : '- Thói quen cần chú ý nhất: Chưa có thói quen nào trượt hoặc NHỎ.';
+
+  const reasonLine = summary.topReason
+    ? `- Lý do lặp lại nhiều nhất: "${summary.topReason.reason}" (${summary.topReason.count} lần)`
+    : '- Lý do lặp lại nhiều nhất: Chưa ghi nhận ghi chú.';
+
+  const notesBlock =
+    summary.recentNotes.length > 0
+      ? [
+          'Ghi chú NHỎ / MISS gần nhất:',
+          ...summary.recentNotes.map(
+            (n) => `- ${n.date} | #${n.habitId} (${n.status}): ${n.reason}`,
+          ),
+        ]
+      : [];
 
   return [
     `WEEKLY / EVOLVE — Habit OS v${state.ver} (${state.today})`,
     `- Level: Lv.${state.lv} (${state.xp}/${state.xp_next} EXP) | HP: ${state.hp}/${state.hp_max} | Gold: ${state.gold}G`,
     `- Streak: ${state.streak} (Best: ${state.best_streak}) | Perfect: ${state.perfect_total} (chuỗi ${state.perfect_streak}/3) | Khiên: ${state.shields}/${state.shields_max}`,
     `- Boss: ${state.boss.name} (${state.boss.hp}/${state.boss.max} HP, đã hạ: ${state.boss.cleared})`,
-    `- Tỉ lệ thực hiện: ${totalOk} OK / ${totalNho} NHỎ (${nhoPct}%) / ${totalMiss} MISS | Lịch hôm nay: ${scheduledToday} món`,
+    `- Tỉ lệ thực hiện: ${summary.totalOk} OK (${summary.okPct}%) / ${summary.totalNho} NHỎ (${summary.nhoPct}%) / ${summary.totalMiss} MISS (${summary.missPct}%) | Lịch hôm nay: ${scheduledToday} món`,
+    issueLine,
+    reasonLine,
     `- Huy hiệu (${state.achievements.length}/10): ${state.achievements.join(', ') || 'Chưa có'}`,
     '',
+    ...(notesBlock.length > 0 ? [...notesBlock, ''] : []),
     'Hãy phân tích 1 rào cản lớn nhất, 1 chỉnh sửa môi trường nhỏ nhất và nếu cần hãy trả về gói JSON Patch `{ "boss": { "name": "...", "max": 70 }, "boss_quests": [{ "title": "...", "diff": "Dễ|Vừa|Khó|Siêu khó" }] }`.',
     '',
     'week_log:',

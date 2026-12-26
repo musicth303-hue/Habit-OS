@@ -12,10 +12,11 @@ import {
   buildWeeklyReport,
   exportStateJson,
 } from '../engine/storage';
-import type { HabitState } from '../engine/types';
+import type { CheckinNote, HabitState } from '../engine/types';
 
 interface BridgeTabProps {
   state: HabitState;
+  notes: readonly CheckinNote[];
   onApplyPatch: (raw: string) => { ok: boolean; message: string };
   onImportState: (raw: string) => { ok: boolean; message: string };
   onOpenResetDialog: () => void;
@@ -31,6 +32,7 @@ const PATCH_PLACEHOLDER = `{
 
 export function BridgeTab({
   state,
+  notes,
   onApplyPatch,
   onImportState,
   onOpenResetDialog,
@@ -92,7 +94,7 @@ export function BridgeTab({
 
         <button
           type="button"
-          onClick={() => copyText(buildWeeklyReport(state), 'Báo cáo Tuần (WEEKLY/EVOLVE)')}
+          onClick={() => copyText(buildWeeklyReport(state, notes), 'Báo cáo Tuần (WEEKLY/EVOLVE)')}
           className="flex min-h-[52px] w-full items-center justify-between gap-2 rounded-2xl border border-violet-500/35 bg-violet-500/12 px-4 py-3 text-left text-sm font-semibold text-violet-100 transition hover:bg-violet-500/20"
         >
           <div>
